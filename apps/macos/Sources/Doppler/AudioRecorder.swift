@@ -13,7 +13,7 @@ final class AudioRecorder {
     private static let meterWindow = 512  // 32 ms at 16 kHz
 
     private let source: AudioSource
-    private let queue = DispatchQueue(label: "dev.doppler.recorder", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.stellarsteader.doppler.recorder", qos: .userInitiated)
     private let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
     private var converter: AVAudioConverter?
     private var pending = Data()

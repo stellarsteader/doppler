@@ -3,6 +3,6 @@ __pycache__/
 data/
 *.db
 .env
-.docs/
+.local/
 
 .DS_Store

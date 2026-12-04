@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>dev.doppler.mac</string>
+    <string>com.stellarsteader.doppler</string>
     <key>CFBundleName</key>
     <string>Doppler</string>
     <key>CFBundleDisplayName</key>
@@ -18,6 +18,8 @@
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 Jaewon Lee</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.2</string>
     <!-- Menu bar app: no Dock icon. -->
@@ -27,6 +29,8 @@
     <string>Doppler listens while you use your shortcut and turns what you say into text.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>Doppler transcribes the audio an app is playing when you choose that app as the input.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Doppler connects to the transcription server you set up on your network.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

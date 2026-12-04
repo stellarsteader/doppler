@@ -6,7 +6,7 @@ final class AppAudioSource: AudioSource {
     private let bundleID: String
 
     // Its own queue, so stop() can wait for in-flight callbacks.
-    private let queue = DispatchQueue(label: "dev.doppler.app-audio", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.stellarsteader.doppler.app-audio", qos: .userInitiated)
     private var description: CATapDescription?
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var deviceID = AudioObjectID(kAudioObjectUnknown)

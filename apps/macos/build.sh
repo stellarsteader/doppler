@@ -40,10 +40,14 @@ fi
 if [ "${1:-}" = "--install" ]; then
   echo "==> Installing to /Applications"
   # Other apps share this name, so never replace one that isn't this app.
+  # The legacy bundle ID is accepted so older local installs can still be upgraded.
   INSTALLED="/Applications/Doppler.app"
-  if [ -d "$INSTALLED" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INSTALLED/Contents/Info.plist" 2>/dev/null)" != "dev.doppler.mac" ]; then
-    echo "$INSTALLED is a different app, so it was not replaced." >&2
-    exit 1
+  if [ -d "$INSTALLED" ]; then
+    INSTALLED_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INSTALLED/Contents/Info.plist" 2>/dev/null || true)"
+    if [ "$INSTALLED_ID" != "com.stellarsteader.doppler" ] && [ "$INSTALLED_ID" != "dev.doppler.mac" ]; then
+      echo "$INSTALLED is a different app, so it was not replaced." >&2
+      exit 1
+    fi
   fi
   pkill -x Doppler 2>/dev/null || true
   rm -rf "$INSTALLED"

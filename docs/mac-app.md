@@ -50,3 +50,17 @@ Ad-hoc signed apps get a new identity every build, so macOS asks for permissions
 that, create a free local signing certificate once with `apps/macos/Scripts/make_signing_cert.sh`
 (a self-signed "Doppler Local" identity in your login keychain). `build.sh` uses it
 automatically from then on.
+
+## Releasing
+
+You need a paid Apple Developer membership and a Developer ID Application certificate in your
+login keychain. Set up the notary profile once and enter an app-specific password when prompted.
+Run these commands from the repo root.
+
+```bash
+xcrun notarytool store-credentials doppler-notary --apple-id <email> --team-id <TEAMID>
+cd apps/macos && ./release.sh
+```
+
+The script produces a signed, notarized Apple Silicon DMG at
+`apps/macos/build/Doppler-<version>.dmg` and prints the GitHub release command.

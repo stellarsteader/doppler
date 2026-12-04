@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 enum Keychain {
-    private static let service = "dev.doppler.mac"
+    private static let service = "com.stellarsteader.doppler"
 
     static func get(_ account: String) -> String? {
         let query: [String: Any] = [

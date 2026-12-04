@@ -6,7 +6,7 @@ final class MicrophoneSource: AudioSource {
     let silenceMessage = "No sound came from the microphone. Try another one in Settings."
 
     private let uid: String
-    private let queue = DispatchQueue(label: "dev.doppler.microphone", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.stellarsteader.doppler.microphone", qos: .userInitiated)
     private var engine: AVAudioEngine?
     private var onBuffer: (AVAudioPCMBuffer) -> Void = { _ in }
     private var isRunning = false
