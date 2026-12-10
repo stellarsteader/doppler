@@ -63,6 +63,8 @@ cd apps/macos && ./build.sh --install
 open "/Applications/Doppler.app"
 ```
 
+If the signer changes, the installer stops. To accept the change, rerun `./build.sh --install --replace` from `apps/macos` and allow Accessibility again.
+
 Click the Doppler icon in the menu bar and open **Settings…**. Choose a shortcut, and grant Microphone and Accessibility access.
 
 ### Use them together

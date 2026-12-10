@@ -28,12 +28,14 @@ codesign --force --options runtime --timestamp --entitlements Resources/Doppler.
 codesign --verify --strict --verbose=2 "$APP"
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
-DMG="$PWD/build/Doppler-$VERSION.dmg"
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/doppler-release.XXXXXX")"
+FINAL_DMG="$PWD/build/Doppler-$VERSION.dmg"
+STAGE="$(mktemp -d "$PWD/build/.doppler-release.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname Doppler -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+DMG="$STAGE/Doppler-$VERSION.dmg"
+mkdir "$STAGE/image"
+cp -R "$APP" "$STAGE/image/"
+ln -s /Applications "$STAGE/image/Applications"
+hdiutil create -volname Doppler -srcfolder "$STAGE/image" -ov -format UDZO "$DMG"
 codesign --timestamp --sign "$IDENTITY" "$DMG"
 
 echo "==> Submitting $DMG for notarization"
@@ -53,5 +55,7 @@ xcrun stapler staple "$DMG"
 xcrun stapler validate "$DMG"
 spctl --assess --type open --context context:primary-signature -v "$DMG"
 
-printf 'Done: %s\n' "$DMG"
-printf 'gh release create v%s %q --title "Doppler %s" --generate-notes\n' "$VERSION" "$DMG" "$VERSION"
+mv -f "$DMG" "$FINAL_DMG"
+
+printf 'Done: %s\n' "$FINAL_DMG"
+printf 'gh release create v%s %q --title "Doppler %s" --generate-notes\n' "$VERSION" "$FINAL_DMG" "$VERSION"

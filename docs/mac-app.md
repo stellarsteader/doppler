@@ -9,6 +9,8 @@ cd apps/macos && ./build.sh --install     # needs Xcode; no Apple Developer acco
 open "/Applications/Doppler.app"
 ```
 
+If the signer changes, the installer stops. To accept the change, rerun `./build.sh --install --replace` from `apps/macos` and allow Accessibility again.
+
 ## Settings
 
 Click the Doppler icon in the menu bar, then **Settings…**.
