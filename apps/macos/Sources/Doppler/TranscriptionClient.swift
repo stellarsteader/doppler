@@ -103,14 +103,20 @@ final class StreamingSession: @unchecked Sendable {
 }
 
 enum TranscriptionAPI {
+    struct UploadSettings {
+        let baseURL: URL
+        let token: String
+        let model: String
+        let language: String?
+    }
+
     /// `recordingID` is set only when a stream reached the server, which may have saved it already.
-    static func upload(pcm: Data, recordingID: String?, settings: AppSettings) async throws -> Transcript {
-        guard let base = settings.baseURL else { throw ServerError(message: "Invalid server URL") }
-        var request = URLRequest(url: base.appendingPathComponent("v1/audio/transcriptions"))
+    static func upload(pcm: Data, recordingID: String?, settings: UploadSettings) async throws -> Transcript {
+        var request = URLRequest(url: settings.baseURL.appendingPathComponent("v1/audio/transcriptions"))
         request.httpMethod = "POST"
         // The server replies only after transcribing everything, so allow up to the audio's length.
         request.timeoutInterval = max(120, Double(pcm.count) / 32000)
-        authorize(&request, settings)
+        authorize(&request, token: settings.token)
 
         let boundary = "sstt-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -121,7 +127,7 @@ enum TranscriptionAPI {
         let model = settings.model.trimmingCharacters(in: .whitespacesAndNewlines)
         if !model.isEmpty { field("model", model) }
         if let recordingID { field("recording_id", recordingID) }
-        if settings.language != .auto { field("language", settings.language.rawValue) }
+        if let language = settings.language { field("language", language) }
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
         body.append(wav(pcm))
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
@@ -140,7 +146,7 @@ enum TranscriptionAPI {
         do {
             var request = URLRequest(url: base.appendingPathComponent("v1/models"))
             request.timeoutInterval = 5
-            authorize(&request, settings)
+            authorize(&request, token: settings.token)
             let (data, response) = try await URLSession.shared.data(for: request)
             switch (response as? HTTPURLResponse)?.statusCode {
             case 200:
@@ -164,9 +170,9 @@ enum TranscriptionAPI {
         return (id as NSString).lastPathComponent
     }
 
-    private static func authorize(_ request: inout URLRequest, _ settings: AppSettings) {
-        if !settings.token.isEmpty {
-            request.setValue("Bearer \(settings.token)", forHTTPHeaderField: "Authorization")
+    private static func authorize(_ request: inout URLRequest, token: String) {
+        if !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
     }
 

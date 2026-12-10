@@ -22,12 +22,15 @@ final class HotkeyManager {
     private var isSpoiled = false
     private var current: Hotkey?
 
-    func register(_ hotkey: Hotkey) {
+    func register(_ hotkey: Hotkey) -> Bool {
         unregister()
         current = hotkey
         switch hotkey.kind {
-        case .combo: registerCarbon(hotkey)
-        case .modifierOnly: registerModifierMonitor(hotkey)
+        case .combo:
+            return registerCarbon(hotkey)
+        case .modifierOnly:
+            registerModifierMonitor(hotkey)
+            return true
         }
     }
 
@@ -55,13 +58,13 @@ final class HotkeyManager {
         if !isSuspended { onRelease() }
     }
 
-    private func registerCarbon(_ hotkey: Hotkey) {
+    private func registerCarbon(_ hotkey: Hotkey) -> Bool {
         var types = [
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
         ]
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+        let handlerStatus = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
             guard let event, let userData else { return noErr }
             let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
             let kind = GetEventKind(event)
@@ -70,11 +73,21 @@ final class HotkeyManager {
             }
             return noErr
         }, types.count, &types, selfPtr, &handlerRef)
+        guard handlerStatus == noErr else {
+            NSLog("InstallEventHandler failed (\(handlerStatus))")
+            unregister()
+            return false
+        }
 
         let id = EventHotKeyID(signature: OSType(0x5353_5454), id: 1)  // 'SSTT'
         let status = RegisterEventHotKey(UInt32(hotkey.keyCode), Self.carbonModifiers(hotkey.modifierFlags),
                                          id, GetApplicationEventTarget(), 0, &hotkeyRef)
-        if status != noErr { NSLog("RegisterEventHotKey failed (\(status)): shortcut may be taken by another app") }
+        guard status == noErr else {
+            NSLog("RegisterEventHotKey failed (\(status)): shortcut may be taken by another app")
+            unregister()
+            return false
+        }
+        return true
     }
 
     static func carbonModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {

@@ -51,6 +51,7 @@ struct SettingsWindowChrome: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard let window else { return }
             sizer?.window = window
+            AppController.shared.settingsWindow = window
             window.appearance = NSAppearance(named: .darkAqua)
             window.backgroundColor = NSColor(white: 0x11 / 255, alpha: 1)
             window.titlebarAppearsTransparent = true

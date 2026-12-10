@@ -28,7 +28,7 @@ final class AppAudioSource: AudioSource {
         "No sound from \(AudioApps.name(of: bundleID)). Check it's playing and allow System Audio Recording in Privacy & Security."
     }
 
-    func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void) throws {
+    func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void, onInterruption _: @escaping () -> Void) throws {
         do {
             let description = CATapDescription(monoMixdownOfProcesses: AudioApps.processes(of: bundleID))
             description.uuid = UUID()

@@ -9,6 +9,7 @@ final class AppController: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var recent: [String] = []
     @Published private(set) var lastError: String?
+    @Published private(set) var shortcutError: String?
     /// lastError came from talking to the server, so it's stale once the server answers again.
     private var lastErrorFromServer = false
 
@@ -18,7 +19,7 @@ final class AppController: ObservableObject {
     private lazy var panel = NotchPanel(model: overlay)
     private let hotkeys = HotkeyManager()
     private var recorder: AudioRecorder?
-    private var session: StreamingSession?
+    private var session: (stream: StreamingSession, uploadSettings: TranscriptionAPI.UploadSettings)?
     private var connected: Task<Bool, Never>?
     private var startedAt = Date()
     private var autoStop: DispatchWorkItem?
@@ -33,8 +34,10 @@ final class AppController: ObservableObject {
         hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
         hotkeys.onRelease = { [weak self] in self?.hotkeyReleased() }
         hotkeys.onCancel = { [weak self] in self?.hotkeyCancelled() }
-        settings.$hotkey.removeDuplicates().sink { [weak self] hotkey in
-            self?.hotkeys.register(hotkey)
+        watchAccessibility()
+        registerHotkey(settings.hotkey)
+        settings.$hotkey.removeDuplicates().dropFirst().sink { [weak self] hotkey in
+            self?.registerHotkey(hotkey)
             if hotkey.kind == .modifierOnly { self?.requestAccessibilityOnce() }
         }.store(in: &cancellables)
         settings.$showLiveText.assign(to: \.showLiveText, on: overlay).store(in: &cancellables)
@@ -52,7 +55,7 @@ final class AppController: ObservableObject {
         }.store(in: &cancellables)
 
         Task { _ = await MicrophoneSource.requestPermission() }
-        if settings.autoPaste { requestAccessibilityOnce() }
+        if settings.autoPaste || settings.hotkey.kind == .modifierOnly { requestAccessibilityOnce() }
     }
 
     private var askedForAccessibility = false
@@ -63,6 +66,7 @@ final class AppController: ObservableObject {
         Paster.requestAccess()
     }
 
+    weak var settingsWindow: NSWindow?
     private var settingsOpen = false
 
     func setSettingsOpen(_ open: Bool) {
@@ -75,8 +79,37 @@ final class AppController: ObservableObject {
         if settingsOpen { NSApp.activate(ignoringOtherApps: true) }
     }
 
+    private var accessibilityTrusted = false
+
+    private func watchAccessibility() {
+        accessibilityTrusted = Paster.isTrusted
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let trusted = Paster.isTrusted
+            guard trusted != self.accessibilityTrusted else { return }
+            self.accessibilityTrusted = trusted
+            // Modifier monitors need to be rebuilt when Accessibility changes.
+            if self.settings.hotkey.kind == .modifierOnly { self.registerHotkey(self.settings.hotkey) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func registerHotkey(_ hotkey: Hotkey) {
+        guard !hotkeys.isSuspended else { return }
+        // Replacing a held binding loses its release event.
+        if settings.mode == .hold { stop() }
+        shortcutError = hotkeys.register(hotkey) ? nil : "Shortcut unavailable. Choose another one."
+    }
+
     func suspendHotkey(_ suspended: Bool) {
-        if suspended { hotkeys.unregister() } else { hotkeys.register(settings.hotkey) }
+        guard hotkeys.isSuspended != suspended else { return }
+        hotkeys.isSuspended = suspended
+        if suspended {
+            stop()
+            hotkeys.unregister()
+        } else {
+            registerHotkey(settings.hotkey)
+        }
     }
 
     private func hotkeyPressed() {
@@ -99,7 +132,10 @@ final class AppController: ObservableObject {
     private func start() {
         let source = settings.inputSource.makeSource()
         if let problem = source.checkAccess() { fail(problem); return }
-        guard let url = settings.streamURL else { fail("Set your server URL in Settings."); return }
+        guard let url = settings.streamURL, let baseURL = settings.baseURL else {
+            fail("Set your server URL in Settings.")
+            return
+        }
         // Only once a check has passed, which also covers the first moments after launch.
         // The menu already shows the server's state, so this isn't kept as lastError.
         switch server.state {
@@ -113,11 +149,14 @@ final class AppController: ObservableObject {
         startedAt = Date()
         recordingID = UUID().uuidString
 
-        let session = StreamingSession(url: url, token: settings.token,
-                                       language: settings.language == .auto ? nil : settings.language.rawValue,
+        let uploadSettings = TranscriptionAPI.UploadSettings(
+            baseURL: baseURL, token: settings.token, model: settings.model,
+            language: settings.language == .auto ? nil : settings.language.rawValue
+        )
+        let session = StreamingSession(url: url, token: uploadSettings.token, language: uploadSettings.language,
                                        recordingID: recordingID)
         session.onPartial = { [weak self] full in self?.overlay.liveText = full }
-        self.session = session
+        self.session = (session, uploadSettings)
         connected = Task {
             do { try await session.connect(); return true } catch {
                 NSLog("stream connect failed, will upload instead: \(error)")
@@ -142,6 +181,10 @@ final class AppController: ObservableObject {
             session.cancel()
             self.fail(error.localizedDescription)
         }
+        recorder.onInterruption = { [weak self, weak recorder] in
+            guard let self, let recorder, self.recorder === recorder else { return }
+            self.stop()
+        }
         recorder.start()
         self.recorder = recorder
 
@@ -161,48 +204,56 @@ final class AppController: ObservableObject {
         autoStop?.cancel()
         recorder?.stop()
         recorder = nil
-        session?.cancel()
+        session?.stream.cancel()
         state = .idle
         panel.hide()
     }
 
     private func stop() {
-        guard state == .recording else { return }
-        // A tap shorter than this is almost always accidental.
-        if settings.mode == .hold, Date().timeIntervalSince(startedAt) < 0.35 { discard(); return }
-        autoStop?.cancel()
+        guard state == .recording, let session else { return }
+        let stoppedAt = Date()
         let silenceMessage = recorder?.silenceMessage ?? ""
-        recorder?.stop()
+        let microphoneInterrupted = recorder?.stop() ?? false
         recorder = nil
+        // A tap shorter than this is almost always accidental.
+        if !microphoneInterrupted, settings.mode == .hold, stoppedAt.timeIntervalSince(startedAt) < 0.35 {
+            discard()
+            return
+        }
+        autoStop?.cancel()
 
         let audio = pcmLock.withLock { pcm }
         guard audio.contains(where: { $0 != 0 }) else {
-            session?.cancel()
-            fail(silenceMessage)
+            session.stream.cancel()
+            fail(microphoneInterrupted ? "The microphone stopped. No audio was captured." : silenceMessage)
             return
         }
 
         state = .processing
-        overlay.phase = .processing
-        play(.stop)
-        let session = self.session, connected = self.connected, recordingID = self.recordingID
-        Task { [settings] in
-            let result = await Self.transcribe(session: session, connected: connected, audio: audio,
-                                               recordingID: recordingID, settings: settings)
-            await self.finish(result)
+        if microphoneInterrupted {
+            showError("The microphone stopped. The transcription may be incomplete.")
+        } else {
+            overlay.phase = .processing
+            play(.stop)
+        }
+        let connected = self.connected, recordingID = self.recordingID
+        Task {
+            let result = await Self.transcribe(session: session.stream, connected: connected, audio: audio,
+                                               recordingID: recordingID, settings: session.uploadSettings)
+            await self.finish(result, microphoneInterrupted: microphoneInterrupted)
         }
     }
 
-    private static func transcribe(session: StreamingSession?, connected: Task<Bool, Never>?, audio: Data,
-                                   recordingID: String, settings: AppSettings) async -> Result<Transcript, Error> {
+    private static func transcribe(session: StreamingSession, connected: Task<Bool, Never>?, audio: Data,
+                                   recordingID: String, settings: TranscriptionAPI.UploadSettings) async -> Result<Transcript, Error> {
         var streamed = false
-        if let session, let connected, await connected.value {
+        if let connected, await connected.value {
             streamed = true
             do { return .success(try await session.finish()) } catch {
                 NSLog("stream failed, uploading instead: \(error)")
             }
         }
-        session?.cancel()
+        session.cancel()
         do {
             return .success(try await TranscriptionAPI.upload(pcm: audio, recordingID: streamed ? recordingID : nil,
                                                               settings: settings))
@@ -211,14 +262,16 @@ final class AppController: ObservableObject {
         }
     }
 
-    @MainActor private func finish(_ result: Result<Transcript, Error>) {
+    @MainActor private func finish(_ result: Result<Transcript, Error>, microphoneInterrupted: Bool) {
         session = nil
         state = .idle
         switch result {
         case .success(let transcript) where transcript.text.isEmpty:
-            overlay.resultText = ""
-            overlay.phase = .error("No speech detected")
-            play(.error)
+            if !microphoneInterrupted {
+                overlay.resultText = ""
+                overlay.phase = .error("No speech detected")
+                play(.error)
+            }
             panel.hide(after: 1.2)
         case .success(let transcript):
             deliver(transcript.text)
@@ -230,8 +283,9 @@ final class AppController: ObservableObject {
             panel.hide(after: 1.8)
         case .failure(let error):
             server.refresh()  // so the menu shows a server that just went down without waiting for the poll
-            fail(error.localizedDescription)
-            lastErrorFromServer = true
+            let message = error.localizedDescription
+            fail(microphoneInterrupted ? "The microphone stopped. \(message)" : message)
+            lastErrorFromServer = !microphoneInterrupted
         }
     }
 
@@ -247,13 +301,17 @@ final class AppController: ObservableObject {
 
     private func fail(_ message: String, remember: Bool = true) {
         state = .idle
+        showError(message, remember: remember)
+        panel.hide(after: 3)
+    }
+
+    private func showError(_ message: String, remember: Bool = true) {
         if remember {
             lastError = message
             lastErrorFromServer = false
         }
         panel.present(.error(message))
         play(.error)
-        panel.hide(after: 3)
     }
 
     private enum SoundCue: String {

@@ -97,6 +97,7 @@ private struct SettingsTabBar: View {
 
 struct GeneralTab: View {
     @Binding var tab: SettingsTab
+    @EnvironmentObject private var controller: AppController
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var permissions: PermissionsModel
     @State private var microphones: [AudioInputDevice] = []
@@ -126,6 +127,15 @@ struct GeneralTab: View {
 
             SettingsCard {
                 SettingsRow("Shortcut") { ShortcutRecorder(hotkey: $settings.hotkey) }
+                if let error = controller.shortcutError {
+                    Text(error)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Mono.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 8)
+                }
                 RowDivider()
                 SettingsRow("Mode") {
                     MonoSegmented(options: RecordMode.allCases, title: \.title, selection: $settings.mode)

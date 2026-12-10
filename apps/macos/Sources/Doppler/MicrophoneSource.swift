@@ -9,6 +9,7 @@ final class MicrophoneSource: AudioSource {
     private let queue = DispatchQueue(label: "com.stellarsteader.doppler.microphone", qos: .userInitiated)
     private var engine: AVAudioEngine?
     private var onBuffer: (AVAudioPCMBuffer) -> Void = { _ in }
+    private var onInterruption: () -> Void = {}
     private var isRunning = false
     private var configObserver: NSObjectProtocol?
 
@@ -33,9 +34,10 @@ final class MicrophoneSource: AudioSource {
         return "Microphone access is off. Allow it in System Settings → Privacy & Security → Microphone."
     }
 
-    func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void) throws {
+    func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void, onInterruption: @escaping () -> Void) throws {
         try queue.sync {
             self.onBuffer = onBuffer
+            self.onInterruption = onInterruption
             isRunning = true
             do {
                 try run()
@@ -93,6 +95,9 @@ final class MicrophoneSource: AudioSource {
             queue.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.restart(attempt: attempt + 1) }
         } catch {
             NSLog("microphone restart failed: \(error)")
+            isRunning = false
+            teardown()
+            onInterruption()
         }
     }
 

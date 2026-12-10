@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 struct DopplerApp: App {
@@ -18,6 +19,7 @@ struct DopplerApp: App {
 
         Settings {
             SettingsView()
+                .environmentObject(controller)
                 .environmentObject(settings)
         }
         .windowResizability(.contentSize)
@@ -27,6 +29,58 @@ struct DopplerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppController.shared.setup()
+        // Stay quiet at login. Login launches can also arrive without an open-application event.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        guard event?.eventID == kAEOpenApplication,
+              event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem
+        else { return }
+
+        // Give SwiftUI time to place the status item before checking its visibility.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, visibleStatusButton == nil else { return }
+            openSettings()
+        }
+    }
+
+    /// Opening the app again (Finder, Launchpad, Dock) shows the menu bar panel, or Settings when
+    /// the menu bar icon can't be seen (behind the notch or turned off in System Settings).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if openSettingsWindow == nil, let button = visibleStatusButton {
+            button.performClick(nil)
+        } else {
+            openSettings()
+        }
+        return false
+    }
+
+    private var visibleStatusButton: NSStatusBarButton? {
+        func find(in view: NSView) -> NSStatusBarButton? {
+            if let button = view as? NSStatusBarButton { return button }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        return NSApp.windows.lazy
+            .filter { $0.className == "NSStatusBarWindow" && $0.occlusionState.contains(.visible) }
+            .compactMap { $0.contentView.flatMap(find) }
+            .first
+    }
+
+    private var openSettingsWindow: NSWindow? {
+        guard let window = AppController.shared.settingsWindow,
+              window.isVisible || window.isMiniaturized else { return nil }
+        return window
+    }
+
+    /// SwiftUI ignores showSettingsWindow: on macOS 14+, so use the app menu's Settings item.
+    private func openSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = openSettingsWindow {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let menu = NSApp.mainMenu?.items.first?.submenu,
+              let index = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) else { return }
+        menu.performActionForItem(at: index)
     }
 }
 
@@ -129,9 +183,15 @@ struct MenuContent: View {
                 Text(status).font(.system(size: 12)).foregroundStyle(Mono.secondary)
             }
             if controller.state == .idle {
-                Text("\(settings.mode == .hold ? "Hold" : "Press") \(settings.hotkey.parts.joined(separator: " ")) to talk")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Mono.secondary)
+                if let error = controller.shortcutError {
+                    Text(error)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Mono.error)
+                } else {
+                    Text("\(settings.mode == .hold ? "Hold" : "Press") \(settings.hotkey.parts.joined(separator: " ")) to talk")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Mono.secondary)
+                }
             }
         }
         .foregroundStyle(Mono.text)

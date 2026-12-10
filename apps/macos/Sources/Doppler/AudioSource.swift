@@ -5,8 +5,8 @@ protocol AudioSource: AnyObject {
     var silenceMessage: String { get }
     /// May block briefly, so never call it on the main thread.
     /// onBuffer runs on an audio thread; the buffer is only valid during the call.
-    func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void) throws
-    /// Returns once no more buffers will arrive.
+    func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void, onInterruption: @escaping () -> Void) throws
+    /// Returns once no more callbacks will arrive.
     func stop()
 }
 

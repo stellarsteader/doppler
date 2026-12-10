@@ -7,6 +7,7 @@ final class AudioRecorder {
     var onChunk: (Data) -> Void = { _ in }
     var onMeter: (Float) -> Void = { _ in }
     var onError: (Error) -> Void = { _ in }
+    var onInterruption: () -> Void = {}
 
     private static let minChunkBytes = 1600  // 50 ms
     private static let meterHop = 320  // 20 ms at 16 kHz
@@ -19,6 +20,7 @@ final class AudioRecorder {
     private var pending = Data()
     private var meterSamples: [Int16] = []
     private var samplesSinceMeter = 0
+    private var interrupted = false
 
     init(source: AudioSource) {
         self.source = source
@@ -29,19 +31,25 @@ final class AudioRecorder {
     func start() {
         queue.async { [self] in
             do {
-                try source.start { [weak self] buffer in self?.process(buffer) }
+                try source.start(onBuffer: { [weak self] buffer in self?.process(buffer) }, onInterruption: { [weak self] in
+                    guard let self else { return }
+                    self.interrupted = true
+                    DispatchQueue.main.async { [weak self] in self?.onInterruption() }
+                })
             } catch {
                 DispatchQueue.main.async { self.onError(error) }
             }
         }
     }
 
-    /// Returns once the source is off, so no chunk arrives after it.
-    func stop() {
+    /// Stops the source and returns whether capture was interrupted.
+    @discardableResult func stop() -> Bool {
         queue.sync {
             source.stop()
             if !pending.isEmpty { onChunk(pending) }
             pending = Data()
+            // Read after stopping in case the user released the shortcut during a failed restart.
+            return interrupted
         }
     }
 

@@ -172,7 +172,8 @@ final class AppSettings: ObservableObject {
         inputSource = defaults.data(forKey: "inputSource").flatMap { try? JSONDecoder().decode(InputSource.self, from: $0) }
             ?? .microphone(uid: defaults.string(forKey: "microphoneUID") ?? "")
         captureAppAudio = defaults.bool(forKey: "captureAppAudio")
-        showInDock = defaults.bool(forKey: "showInDock")
+        // On unless turned off, so a running Doppler shows its Dock dot like other apps.
+        showInDock = defaults.object(forKey: "showInDock") as? Bool ?? true
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
